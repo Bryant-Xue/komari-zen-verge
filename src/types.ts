@@ -41,6 +41,10 @@ export interface VPSNode {
   bandwidthUsedIn: number; // cumulative download in GB
   bandwidthUsedOut: number; // cumulative upload in GB
   trafficLimitType?: "sum" | "max" | "min" | "up" | "down";
+  trafficCycleMode?: string;
+  trafficCycleStart?: string;
+  trafficCycleEnd?: string;
+  trafficCalibrated?: boolean;
   netSpeedIn: number;  // current KB/s incoming
   netSpeedOut: number; // current KB/s outgoing
   latency: number;     // ping latency in ms

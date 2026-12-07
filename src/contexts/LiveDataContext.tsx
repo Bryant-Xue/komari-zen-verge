@@ -64,6 +64,22 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({
               down: Number(v.net_in ?? 0),
               totalUp: Number(v.net_total_out ?? v.net_total_up ?? 0),
               totalDown: Number(v.net_total_in ?? v.net_total_down ?? 0),
+              trafficCycleMode:
+                typeof v.traffic_cycle_mode === "string"
+                  ? v.traffic_cycle_mode
+                  : undefined,
+              trafficCycleStart:
+                typeof v.traffic_cycle_start === "string"
+                  ? v.traffic_cycle_start
+                  : undefined,
+              trafficCycleEnd:
+                typeof v.traffic_cycle_end === "string"
+                  ? v.traffic_cycle_end
+                  : undefined,
+              trafficCalibrated:
+                typeof v.traffic_calibrated === "boolean"
+                  ? v.traffic_calibrated
+                  : undefined,
             },
             connections: {
               tcp: Number(v.connections ?? 0),

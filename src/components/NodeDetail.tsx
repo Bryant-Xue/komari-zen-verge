@@ -1376,8 +1376,35 @@ export function NodeDetail({
                         {getTrafficTypeFullLabel(node.trafficLimitType, t)}
                       </span>
                     )}
-                    <span className={`font-bold ${textPrimary}`}>{formatNodeTraffic(node)}</span>
+                    <span className="inline-flex items-baseline gap-1.5">
+                      {node.trafficCalibrated ? (
+                        <span className={`inline-flex shrink-0 rounded-sm border border-zen-accent/30 bg-zen-accent/10 px-1 py-px ${zenType.micro} font-bold text-zen-accent leading-none`}>
+                          {lang.startsWith("zh") ? "已矫正" : "CAL"}
+                        </span>
+                      ) : null}
+                      <span className={`font-bold ${textPrimary}`}>{formatNodeTraffic(node)}</span>
+                    </span>
                   </div>
+                  {node.trafficCycleEnd ? (() => {
+                    const endDate = new Date(node.trafficCycleEnd);
+                    if (Number.isNaN(endDate.getTime())) return null;
+                    const diffDays = Math.max(
+                      0,
+                      Math.ceil((endDate.getTime() - Date.now()) / 86400000),
+                    );
+                    const dateStr = `${endDate.getFullYear()}/${String(endDate.getMonth() + 1).padStart(2, "0")}/${String(endDate.getDate()).padStart(2, "0")}`;
+                    const resetLabel = lang.startsWith("zh") ? "流量重置" : "TRAFFIC RESET";
+                    return (
+                      <div className={`flex justify-between items-baseline pt-2 mt-2 border-t ${zenBorder.line} ${zenType.caption} font-mono`}>
+                        <span className={`${textMuted} uppercase font-bold tracking-wider`}>
+                          {resetLabel}
+                        </span>
+                        <span className={`font-bold ${textSecondary} tabular-nums`}>
+                          {dateStr} ({diffDays} {t.unitDays})
+                        </span>
+                      </div>
+                    );
+                  })() : null}
                 </div>
               </div>
             </DetailSection>

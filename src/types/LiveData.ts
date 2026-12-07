@@ -39,6 +39,10 @@ export type LiveRecord = {
     down: number;
     totalUp: number;
     totalDown: number;
+    trafficCycleMode?: string;
+    trafficCycleStart?: string;
+    trafficCycleEnd?: string;
+    trafficCalibrated?: boolean;
   };
   connections: {
     tcp: number;
