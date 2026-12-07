@@ -52,11 +52,6 @@ const HOVER_CARD_MAX_WIDTH = 320;
 const HOVER_CARD_FALLBACK_HEIGHT = 124;
 const HOVER_CARD_EDGE_PADDING = 8;
 
-function parseViewBox(value: string): [number, number, number, number] {
-  const [x, y, w, h] = value.split(/\s+/).map(Number);
-  return [x ?? 0, y ?? 0, w ?? MAP_W, h ?? MAP_H];
-}
-
 function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
@@ -248,6 +243,7 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
   const isModal = presentation === "modal";
   const scrollRef = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
+  const svgRef = useRef<SVGSVGElement>(null);
   const hoverCardRef = useRef<HTMLDivElement>(null);
   const hoverFrameRef = useRef<number | null>(null);
   const pendingHoverPositionRef = useRef<
@@ -294,9 +290,15 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
     ? pendingHoverPositionRef.current ?? hovered
     : null;
 
-  const viewBoxRef = useRef(`0 0 ${MAP_W} ${MAP_H}`);
-  const [viewBox, setViewBox] = useState(viewBoxRef.current);
+  const viewBoxTupleRef = useRef<[number, number, number, number]>([
+    0,
+    0,
+    MAP_W,
+    MAP_H,
+  ]);
+  const viewBoxStrRef = useRef(`0 0 ${MAP_W} ${MAP_H}`);
   const viewBoxFrameRef = useRef<number | null>(null);
+  const lastFocusedKeyRef = useRef<string | null>(null);
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
@@ -307,6 +309,23 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
   const movedRef = useRef(false);
   const suppressClickRef = useRef(false);
   const [isPanning, setIsPanning] = useState(false);
+
+  const applyViewBox = React.useCallback(
+    (next: [number, number, number, number]) => {
+      viewBoxTupleRef.current = next;
+      const formatted = next.map((value) => Number(value.toFixed(3))).join(" ");
+      viewBoxStrRef.current = formatted;
+      svgRef.current?.setAttribute("viewBox", formatted);
+    },
+    [],
+  );
+
+  const cancelViewBoxAnimation = React.useCallback(() => {
+    if (viewBoxFrameRef.current !== null) {
+      window.cancelAnimationFrame(viewBoxFrameRef.current);
+      viewBoxFrameRef.current = null;
+    }
+  }, []);
 
   const regionViewBox = useMemo(() => {
     if (!focusedRegion) return null;
@@ -350,34 +369,27 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
     ];
   }, [focusedRegion, projectedMap]);
 
+  const regionViewBoxRef = useRef(regionViewBox);
+  regionViewBoxRef.current = regionViewBox;
+
   const animateViewBox = React.useCallback(
     (to: [number, number, number, number]) => {
-      if (viewBoxFrameRef.current !== null) {
-        window.cancelAnimationFrame(viewBoxFrameRef.current);
-        viewBoxFrameRef.current = null;
-      }
+      cancelViewBoxAnimation();
 
-      const from = viewBoxRef.current.split(/\s+/).map(Number) as [
-        number,
-        number,
-        number,
-        number,
-      ];
+      const [fx, fy, fw, fh] = viewBoxTupleRef.current;
+      const from: [number, number, number, number] = [fx, fy, fw, fh];
       const start = performance.now();
-      const duration = 650;
+      const duration = 420;
       const tick = (now: number) => {
         const progress = Math.min(1, (now - start) / duration);
         const eased = 1 - Math.pow(1 - progress, 3);
-        const next = [
+        const next: [number, number, number, number] = [
           from[0] + (to[0] - from[0]) * eased,
           from[1] + (to[1] - from[1]) * eased,
           from[2] + (to[2] - from[2]) * eased,
           from[3] + (to[3] - from[3]) * eased,
-        ]
-          .map((value) => Math.round(value * 10) / 10)
-          .join(" ");
-        viewBoxRef.current = next;
-        setViewBox(next);
+        ];
+        applyViewBox(next);
         if (progress < 1) {
           viewBoxFrameRef.current = window.requestAnimationFrame(tick);
         } else {
@@ -386,66 +398,75 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
       };
       viewBoxFrameRef.current = window.requestAnimationFrame(tick);
     },
-    [],
+    [applyViewBox, cancelViewBoxAnimation],
   );
 
   const startPan = React.useCallback(
     (event: PointerEvent<SVGSVGElement>) => {
       if (!focusedKey) return;
       if (event.pointerType === "mouse" && event.button !== 0) return;
-      const rect = surfaceRef.current?.getBoundingClientRect();
-      if (!rect) return;
-      if (viewBoxFrameRef.current !== null) {
-        window.cancelAnimationFrame(viewBoxFrameRef.current);
-        viewBoxFrameRef.current = null;
-      }
+      cancelViewBoxAnimation();
       dragRef.current = {
         pointerId: event.pointerId,
         startX: event.clientX,
         startY: event.clientY,
-        viewBox: parseViewBox(viewBoxRef.current),
+        viewBox: [
+          viewBoxTupleRef.current[0],
+          viewBoxTupleRef.current[1],
+          viewBoxTupleRef.current[2],
+          viewBoxTupleRef.current[3],
+        ],
         captured: false,
       };
       movedRef.current = false;
     },
-    [focusedKey],
+    [focusedKey, cancelViewBoxAnimation],
   );
 
-  const panMove = React.useCallback((event: PointerEvent<SVGSVGElement>) => {
-    const drag = dragRef.current;
-    if (!drag || drag.pointerId !== event.pointerId) return;
-    const rect = surfaceRef.current?.getBoundingClientRect();
-    if (!rect || rect.width <= 0 || rect.height <= 0) return;
-    const dx = event.clientX - drag.startX;
-    const dy = event.clientY - drag.startY;
-    if (!movedRef.current) {
-      if (Math.abs(dx) <= 3 && Math.abs(dy) <= 3) return;
-      movedRef.current = true;
-      setIsPanning(true);
-      setHovered(null);
-      if (!drag.captured) {
-        event.currentTarget.setPointerCapture?.(event.pointerId);
-        drag.captured = true;
-      }
-    }
+  const panMove = React.useCallback(
+    (event: PointerEvent<SVGSVGElement>) => {
+      const drag = dragRef.current;
+      if (!drag || drag.pointerId !== event.pointerId) return;
+      const svg = svgRef.current;
+      if (!svg) return;
+      const rect = svg.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
 
-    const [vx, vy, vw, vh] = drag.viewBox;
-    const nextVx = clamp(
-      vx - (dx / rect.width) * vw,
-      -vw * 0.25,
-      MAP_W - vw * 0.75,
-    );
-    const nextVy = clamp(
-      vy - (dy / rect.height) * vh,
-      -vh * 0.25,
-      MAP_H - vh * 0.75,
-    );
-    const next = [nextVx, nextVy, vw, vh]
-      .map((value) => Math.round(value * 10) / 10)
-      .join(" ");
-    viewBoxRef.current = next;
-    setViewBox(next);
-  }, []);
+      const dx = event.clientX - drag.startX;
+      const dy = event.clientY - drag.startY;
+      if (!movedRef.current) {
+        if (Math.hypot(dx, dy) <= 4) return;
+        movedRef.current = true;
+        setIsPanning(true);
+        setHovered(null);
+        if (!drag.captured) {
+          try {
+            svg.setPointerCapture?.(event.pointerId);
+            drag.captured = true;
+          } catch {
+            // Ignore pointer capture errors on synthetic events.
+          }
+        }
+      }
+
+      const [vx, vy, vw, vh] = drag.viewBox;
+      const pxPerUnit = Math.min(rect.width / vw, rect.height / vh);
+      if (pxPerUnit <= 0) return;
+
+      const nextVx = clamp(
+        vx - dx / pxPerUnit,
+        -vw * 0.5,
+        MAP_W - vw * 0.5,
+      );
+      const nextVy = clamp(
+        vy - dy / pxPerUnit,
+        -vh * 0.5,
+        MAP_H - vh * 0.5,
+      );
+      applyViewBox([nextVx, nextVy, vw, vh]);
+    },
+    [applyViewBox],
+  );
 
   const endPan = React.useCallback((event?: PointerEvent<SVGSVGElement>) => {
     const drag = dragRef.current;
@@ -462,15 +483,60 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
         suppressClickRef.current = true;
         window.setTimeout(() => {
           suppressClickRef.current = false;
-        }, 0);
+        }, 60);
       }
     }
     setIsPanning(false);
   }, []);
 
+  // Only animate when focusedKey itself changes; live polling updates must
+  // never snap the map back while the user is viewing or panning.
   useEffect(() => {
-    animateViewBox(regionViewBox ?? [0, 0, MAP_W, MAP_H]);
-  }, [regionViewBox, animateViewBox]);
+    if (focusedKey === lastFocusedKeyRef.current) return;
+    lastFocusedKeyRef.current = focusedKey;
+    animateViewBox(
+      focusedKey ? (regionViewBoxRef.current ?? [0, 0, MAP_W, MAP_H]) : [0, 0, MAP_W, MAP_H],
+    );
+  }, [focusedKey, animateViewBox]);
+
+  // Smooth wheel zoom anchored at cursor while focused.
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg || !focusedKey) return;
+
+    const onWheel = (event: WheelEvent) => {
+      event.preventDefault();
+      cancelViewBoxAnimation();
+
+      const rect = svg.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+
+      const [vx, vy, vw, vh] = viewBoxTupleRef.current;
+      const factor = event.deltaY > 0 ? 1.15 : 1 / 1.15;
+      const currentScale = MAP_W / vw;
+      const nextScale = clamp(currentScale / factor, 1.2, 12);
+      const nextW = MAP_W / nextScale;
+      const nextH = MAP_H / nextScale;
+
+      const pxPerUnit = Math.min(rect.width / vw, rect.height / vh);
+      const renderedW = vw * pxPerUnit;
+      const renderedH = vh * pxPerUnit;
+      const offsetX = (rect.width - renderedW) / 2;
+      const offsetY = (rect.height - renderedH) / 2;
+      const relX = clamp((event.clientX - rect.left - offsetX) / renderedW, 0, 1);
+      const relY = clamp((event.clientY - rect.top - offsetY) / renderedH, 0, 1);
+
+      const anchorX = vx + relX * vw;
+      const anchorY = vy + relY * vh;
+      const nextVx = clamp(anchorX - relX * nextW, -nextW * 0.5, MAP_W - nextW * 0.5);
+      const nextVy = clamp(anchorY - relY * nextH, -nextH * 0.5, MAP_H - nextH * 0.5);
+
+      applyViewBox([nextVx, nextVy, nextW, nextH]);
+    };
+
+    svg.addEventListener("wheel", onWheel, { passive: false });
+    return () => svg.removeEventListener("wheel", onWheel);
+  }, [focusedKey, applyViewBox, cancelViewBoxAnimation]);
 
   useEffect(() => {
     const mq = window.matchMedia(DESKTOP_MQ);
@@ -553,6 +619,7 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
 
   const updateHoveredRegion = React.useCallback(
     (event: PointerEvent<SVGElement>, region: RegionStatusRegion) => {
+      if (dragRef.current) return;
       const position = getHoverPosition(event);
       setHovered({ regionKey: region.key, ...position });
       queueHoverPosition(position);
@@ -562,6 +629,7 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
 
   const updateHoverPosition = React.useCallback(
     (event: PointerEvent<SVGElement>) => {
+      if (dragRef.current) return;
       queueHoverPosition(getHoverPosition(event));
     },
     [getHoverPosition, queueHoverPosition],
@@ -685,7 +753,7 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
         <div
           ref={scrollRef}
           className={
-            isModal
+            isModal || focusedKey
               ? undefined
               : "max-md:overflow-x-auto max-md:overscroll-x-contain max-md:snap-x max-md:snap-mandatory max-md:touch-auto max-md:[scrollbar-width:none] max-md:[&::-webkit-scrollbar]:hidden"
           }
@@ -707,7 +775,8 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
               className="zen-region-map__surface absolute inset-0"
             >
               <svg
-                viewBox={viewBox}
+                ref={svgRef}
+                viewBox={viewBoxStrRef.current}
                 className={`zen-region-map__svg${
                   focusedKey ? " cursor-grab touch-none select-none" : ""
                 }${isPanning ? " cursor-grabbing" : ""}`}
