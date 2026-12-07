@@ -47,7 +47,7 @@ export function RegionServerTable({
 
   return (
     <div
-      className={`flex min-h-0 flex-col overflow-hidden rounded-sm border ${zenBorder.default} bg-zen-surface/60`}
+      className={`flex h-full max-md:max-h-[360px] min-h-0 flex-col overflow-hidden rounded-sm border ${zenBorder.default} bg-zen-surface/60`}
     >
       <div
         className={`flex shrink-0 flex-wrap items-center gap-2 border-b border-zen-line px-2.5 py-2 font-mono`}
@@ -86,16 +86,16 @@ export function RegionServerTable({
         </span>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-auto">
-        <table className="w-full min-w-[460px] select-none border-collapse text-left">
+      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
+        <table className="w-full table-fixed select-none border-collapse text-left">
           <thead>
             <tr
               className={`${zenText.muted} ${zenType.caption} zen-track-tight border-b border-zen-line-strong whitespace-nowrap uppercase`}
             >
-              <th className="w-8 px-2 py-2">{t.status}</th>
+              <th className="w-7 px-2 py-2" aria-label={t.status} />
               <th className="px-2 py-2">{t.name}</th>
-              <th className="px-2 py-2">{t.os}</th>
-              <th className="px-2 py-2">{t.mapUptime}</th>
+              <th className="w-[96px] px-2 py-2">{t.os}</th>
+              <th className="w-[82px] px-2 py-2 text-right">{t.mapUptime}</th>
             </tr>
           </thead>
           <tbody className={`${zenType.data} whitespace-nowrap font-mono`}>
@@ -120,7 +120,7 @@ export function RegionServerTable({
                       node.online ? "" : "opacity-40 grayscale contrast-75 select-none"
                     }`}
                   >
-                    <td className="px-2 py-2.5">
+                    <td className="px-2 py-2.5 text-center">
                       <span
                         className={
                           node.online ? "text-zen-success" : "text-zen-danger"
@@ -131,10 +131,10 @@ export function RegionServerTable({
                       </span>
                     </td>
                     <td className={`px-2 py-2.5 ${zenText.primary}`}>
-                      <span className="flex min-w-0 items-center gap-2">
+                      <span className="flex min-w-0 items-center gap-1.5">
                         <Flag flag={node.flag} className="h-4 w-4 shrink-0" />
                         <span
-                          className="max-w-[220px] truncate font-sans font-bold"
+                          className="min-w-0 flex-1 truncate font-sans font-bold"
                           title={node.name}
                         >
                           {node.name}
@@ -142,13 +142,20 @@ export function RegionServerTable({
                       </span>
                     </td>
                     <td className={`px-2 py-2.5 ${zenText.muted}`}>
-                      <span className="inline-flex items-center gap-1.5">
+                      <span
+                        className="flex min-w-0 items-center gap-1"
+                        title={osShortText(node.os, node.arch)}
+                      >
                         <OsIcon os={node.os} />
-                        {osShortText(node.os, node.arch)}
+                        <span className="min-w-0 truncate">
+                          {osShortText(node.os, node.arch)}
+                        </span>
                       </span>
                     </td>
-                    <td className={`px-2 py-2.5 ${zenText.muted}`}>
-                      {formatUptime(node.uptimeSec, uptimeLabels)}
+                    <td className={`px-2 py-2.5 text-right ${zenText.muted}`}>
+                      <span className="block truncate">
+                        {formatUptime(node.uptimeSec, uptimeLabels)}
+                      </span>
                     </td>
                   </tr>
                 );

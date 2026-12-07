@@ -368,14 +368,23 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
       y1 = Math.max(y1, maxY);
     }
 
-    const padX = Math.max(12, (x1 - x0) * 0.14);
-    const padY = Math.max(12, (y1 - y0) * 0.14);
-    const width = x1 - x0 + padX * 2;
-    const height = y1 - y0 + padY * 2;
-    const rawScale = Math.min(MAP_W / width, MAP_H / height);
-    const scale = Math.min(8, Math.max(2.2, rawScale));
-    const viewW = MAP_W / scale;
-    const viewH = MAP_H / scale;
+    const spanX = Math.max(0.5, x1 - x0);
+    const spanY = Math.max(0.5, y1 - y0);
+    // Keep tight proportional padding so tiny regions (e.g. Hong Kong, Singapore)
+    // zoom in enough to reveal their actual coastlines instead of a dot.
+    const padX = Math.max(2.2, spanX * 0.22);
+    const padY = Math.max(2.2, spanY * 0.22);
+    const width = spanX + padX * 2;
+    const height = spanY + padY * 2;
+
+    // Match the focused map box aspect ratio on desktop (fixed height, narrower width)
+    // so the zoomed territory fills the full height cleanly without vertical shrinking.
+    const boxAspect = effectiveDesktop ? 1.25 : MAP_W / MAP_H;
+    const rawViewW = Math.max(width, height * boxAspect);
+    const minViewW = MAP_W / 36;
+    const maxViewW = MAP_W / 2.2;
+    const viewW = clamp(rawViewW, minViewW, maxViewW);
+    const viewH = viewW / boxAspect;
     const cx = (x0 + x1) / 2;
     const cy = (y0 + y1) / 2;
     const clampedX = clamp(cx - viewW / 2, -viewW * 0.15, MAP_W - viewW * 0.85);
@@ -386,7 +395,7 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
       number,
       number,
     ];
-  }, [focusedRegion, projectedMap]);
+  }, [focusedRegion, projectedMap, effectiveDesktop]);
 
   const regionViewBoxRef = useRef(regionViewBox);
   regionViewBoxRef.current = regionViewBox;
@@ -567,9 +576,9 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
       const [vx, vy, vw, vh] = base;
       const factor = event.deltaY > 0 ? 1.16 : 1 / 1.16;
       const currentScale = MAP_W / vw;
-      const nextScale = clamp(currentScale / factor, 1.2, 12);
+      const nextScale = clamp(currentScale / factor, 1.2, 40);
       const nextW = MAP_W / nextScale;
-      const nextH = MAP_H / nextScale;
+      const nextH = (vh / vw) * nextW;
 
       const pxPerUnit = Math.min(rect.width / vw, rect.height / vh);
       const renderedW = vw * pxPerUnit;
@@ -824,8 +833,8 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
           <div
             className={
               isModal
-                ? "relative mx-auto aspect-[25/14] w-full touch-manipulation"
-                : "relative mx-auto aspect-[25/14] touch-manipulation max-md:min-w-[720px] max-md:w-[720px] max-md:shrink-0 max-md:snap-center md:w-full"
+                ? "relative mx-auto h-[420px] lg:h-[480px] w-full touch-manipulation"
+                : "relative mx-auto touch-manipulation max-md:aspect-[25/14] max-md:min-w-[720px] max-md:w-[720px] max-md:shrink-0 max-md:snap-center md:w-full md:h-[420px] lg:h-[480px]"
             }
             style={
               !effectiveDesktop
@@ -918,53 +927,53 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
                     })}
                   </g>
 
-                  <g>
-                    {projectedMap.countries
-                      .filter((country) => country.activeRegion && country.marker)
-                      .map((country) => {
-                        const region = country.activeRegion;
-                        const marker = country.marker;
-                        if (!region || !marker) return null;
+                  {!focusedKey ? (
+                    <g>
+                      {projectedMap.countries
+                        .filter((country) => country.activeRegion && country.marker)
+                        .map((country) => {
+                          const region = country.activeRegion;
+                          const marker = country.marker;
+                          if (!region || !marker) return null;
 
-                        const isSelected =
-                          hovered?.regionKey === region.key ||
-                          focusedKey === region.key;
+                          const isSelected = hovered?.regionKey === region.key;
 
-                        return (
-                          <g
-                            key={`${country.name}-marker`}
-                            className={`zen-region-map__marker status-${region.status}${
-                              isSelected ? " is-selected" : ""
-                            }`}
-                            aria-label={countryAriaLabel(region, country.name)}
-                            onPointerEnter={(event) =>
-                              updateHoveredRegion(event, region)
-                            }
-                            onPointerMove={updateHoverPosition}
-                            onPointerLeave={clearHoveredRegion}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              if (!suppressClickRef.current) {
-                                selectRegion(region);
+                          return (
+                            <g
+                              key={`${country.name}-marker`}
+                              className={`zen-region-map__marker status-${region.status}${
+                                isSelected ? " is-selected" : ""
+                              }`}
+                              aria-label={countryAriaLabel(region, country.name)}
+                              onPointerEnter={(event) =>
+                                updateHoveredRegion(event, region)
                               }
-                            }}
-                          >
-                            <circle
-                              cx={marker.x}
-                              cy={marker.y}
-                              r="9"
-                              className="zen-region-map__marker-halo"
-                            />
-                            <circle
-                              cx={marker.x}
-                              cy={marker.y}
-                              r="4.2"
-                              className="zen-region-map__marker-dot"
-                            />
-                          </g>
-                        );
-                      })}
-                  </g>
+                              onPointerMove={updateHoverPosition}
+                              onPointerLeave={clearHoveredRegion}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                if (!suppressClickRef.current) {
+                                  selectRegion(region);
+                                }
+                              }}
+                            >
+                              <circle
+                                cx={marker.x}
+                                cy={marker.y}
+                                r="9"
+                                className="zen-region-map__marker-halo"
+                              />
+                              <circle
+                                cx={marker.x}
+                                cy={marker.y}
+                                r="4.2"
+                                className="zen-region-map__marker-dot"
+                              />
+                            </g>
+                          );
+                        })}
+                    </g>
+                  ) : null}
                 </g>
               </svg>
 
@@ -985,36 +994,6 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
                     </span>
                   </div>
                 </div>
-
-                {summary.unmappedNodes.length > 0 ? (
-                  <div className="zen-region-map__legend-card zen-region-map__legend-card--stacked">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-xs font-bold uppercase tracking-wider text-zen-fg-muted">
-                        {t.mapUnmappedRegions}
-                      </span>
-                      <span className="rounded-sm border border-zen-warning/40 bg-zen-warning/10 px-1.5 py-0.5 font-mono text-[0.6875rem] text-zen-warning">
-                        {formatMsg(t.mapUnmappedCount, {
-                          count: summary.unmappedNodes.length,
-                        })}
-                      </span>
-                    </div>
-                    <div className="zen-region-map__legend-unmapped-list">
-                      {summary.unmappedNodes.map((node) => (
-                        <div
-                          key={node.id}
-                          className="flex items-start justify-between gap-2 rounded-sm bg-zen-elevate px-1.5 py-1"
-                        >
-                          <span className="min-w-0 text-[0.6875rem] font-semibold text-zen-fg-muted [overflow-wrap:anywhere]">
-                            {node.flag.trim() || t.mapRegionUnknown}
-                          </span>
-                          <span className="min-w-0 max-w-[48%] flex-none text-right text-[0.6875rem] text-zen-fg-subtle [overflow-wrap:anywhere]">
-                            {node.name}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                ) : null}
               </div>
 
               {effectiveDesktop && hoverRegion && hoverPosition ? (
