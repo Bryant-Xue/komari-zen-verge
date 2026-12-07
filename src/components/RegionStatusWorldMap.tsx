@@ -57,6 +57,97 @@ function parseViewBox(value: string): [number, number, number, number] {
   return [x ?? 0, y ?? 0, w ?? MAP_W, h ?? MAP_H];
 }
 
+function clamp(value: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, value));
+}
+
+function boxGap(
+  a: [number, number, number, number],
+  b: [number, number, number, number],
+): number {
+  const dx = Math.max(0, a[0] - b[2], b[0] - a[2]);
+  const dy = Math.max(0, a[1] - b[3], b[1] - a[3]);
+  return Math.hypot(dx, dy);
+}
+
+/**
+ * Compute bounding box of a country's main territory from its SVG pathData,
+ * excluding distant overseas territories and antimeridian-wrapping exclaves.
+ */
+function computeMainlandBounds(
+  pathData: string,
+  fallback: [number, number, number, number],
+): [number, number, number, number] {
+  const subpaths = pathData.split(/(?=[Mm])/).filter((s) => s.trim().length > 0);
+  if (subpaths.length <= 1) return fallback;
+
+  type PolyInfo = {
+    bounds: [number, number, number, number];
+    area: number;
+  };
+
+  const polys: PolyInfo[] = [];
+  const numRe = /-?\d+(?:\.\d+)?/g;
+
+  for (const sub of subpaths) {
+    const nums = sub.match(numRe);
+    if (!nums || nums.length < 4) continue;
+
+    let minX = Number.POSITIVE_INFINITY;
+    let minY = Number.POSITIVE_INFINITY;
+    let maxX = Number.NEGATIVE_INFINITY;
+    let maxY = Number.NEGATIVE_INFINITY;
+    const pts: [number, number][] = [];
+
+    for (let i = 0; i + 1 < nums.length; i += 2) {
+      const x = Number(nums[i]);
+      const y = Number(nums[i + 1]);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+      pts.push([x, y]);
+      if (x < minX) minX = x;
+      if (y < minY) minY = y;
+      if (x > maxX) maxX = x;
+      if (y > maxY) maxY = y;
+    }
+
+    if (pts.length < 2) continue;
+
+    let shoelace = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const [x1, y1] = pts[i];
+      const [x2, y2] = pts[(i + 1) % pts.length];
+      shoelace += x1 * y2 - x2 * y1;
+    }
+    const area =
+      Math.abs(shoelace) / 2 || Math.max(0, (maxX - minX) * (maxY - minY));
+
+    polys.push({ bounds: [minX, minY, maxX, maxY], area });
+  }
+
+  if (polys.length === 0) return fallback;
+
+  polys.sort((a, b) => b.area - a.area);
+  const main = polys[0];
+  const mainW = main.bounds[2] - main.bounds[0];
+  const mainH = main.bounds[3] - main.bounds[1];
+  // Merge nearby islands belonging to the mainland (e.g. Japan, UK, NZ)
+  // while excluding distant overseas territories (e.g. French Guiana, Hawaii).
+  const maxGap = clamp(Math.max(mainW, mainH) * 0.35, 16, 42);
+
+  let [x0, y0, x1, y1] = main.bounds;
+  for (let i = 1; i < polys.length; i++) {
+    const candidate = polys[i].bounds;
+    if (boxGap(main.bounds, candidate) <= maxGap) {
+      x0 = Math.min(x0, candidate[0]);
+      y0 = Math.min(y0, candidate[1]);
+      x1 = Math.max(x1, candidate[2]);
+      y1 = Math.max(y1, candidate[3]);
+    }
+  }
+
+  return [x0, y0, x1, y1];
+}
+
 const STATUS_BADGE_CLASS: Record<RegionStatus, string> = {
   online: "border-zen-success/40 bg-zen-success/10 text-zen-success",
   partial: "border-zen-warning/40 bg-zen-warning/10 text-zen-warning",
@@ -207,9 +298,11 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
   const [viewBox, setViewBox] = useState(viewBoxRef.current);
   const viewBoxFrameRef = useRef<number | null>(null);
   const dragRef = useRef<{
+    pointerId: number;
     startX: number;
     startY: number;
     viewBox: [number, number, number, number];
+    captured: boolean;
   } | null>(null);
   const movedRef = useRef(false);
   const suppressClickRef = useRef(false);
@@ -227,15 +320,18 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
     let x1 = Number.NEGATIVE_INFINITY;
     let y1 = Number.NEGATIVE_INFINITY;
     for (const country of countries) {
-      const [minX, minY, maxX, maxY] = country.bounds;
+      const [minX, minY, maxX, maxY] = computeMainlandBounds(
+        country.pathData,
+        country.bounds,
+      );
       x0 = Math.min(x0, minX);
       y0 = Math.min(y0, minY);
       x1 = Math.max(x1, maxX);
       y1 = Math.max(y1, maxY);
     }
 
-    const padX = Math.max(12, (x1 - x0) * 0.1);
-    const padY = Math.max(12, (y1 - y0) * 0.1);
+    const padX = Math.max(12, (x1 - x0) * 0.14);
+    const padY = Math.max(12, (y1 - y0) * 0.14);
     const width = x1 - x0 + padX * 2;
     const height = y1 - y0 + padY * 2;
     const rawScale = Math.min(MAP_W / width, MAP_H / height);
@@ -244,7 +340,9 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
     const viewH = MAP_H / scale;
     const cx = (x0 + x1) / 2;
     const cy = (y0 + y1) / 2;
-    return [cx - viewW / 2, cy - viewH / 2, viewW, viewH] as [
+    const clampedX = clamp(cx - viewW / 2, -viewW * 0.15, MAP_W - viewW * 0.85);
+    const clampedY = clamp(cy - viewH / 2, -viewH * 0.15, MAP_H - viewH * 0.85);
+    return [clampedX, clampedY, viewW, viewH] as [
       number,
       number,
       number,
@@ -294,32 +392,54 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
   const startPan = React.useCallback(
     (event: PointerEvent<SVGSVGElement>) => {
       if (!focusedKey) return;
+      if (event.pointerType === "mouse" && event.button !== 0) return;
       const rect = surfaceRef.current?.getBoundingClientRect();
       if (!rect) return;
+      if (viewBoxFrameRef.current !== null) {
+        window.cancelAnimationFrame(viewBoxFrameRef.current);
+        viewBoxFrameRef.current = null;
+      }
       dragRef.current = {
+        pointerId: event.pointerId,
         startX: event.clientX,
         startY: event.clientY,
         viewBox: parseViewBox(viewBoxRef.current),
+        captured: false,
       };
       movedRef.current = false;
-      setIsPanning(true);
-      event.currentTarget.setPointerCapture?.(event.pointerId);
     },
     [focusedKey],
   );
 
   const panMove = React.useCallback((event: PointerEvent<SVGSVGElement>) => {
     const drag = dragRef.current;
-    if (!drag) return;
+    if (!drag || drag.pointerId !== event.pointerId) return;
     const rect = surfaceRef.current?.getBoundingClientRect();
-    if (!rect) return;
+    if (!rect || rect.width <= 0 || rect.height <= 0) return;
     const dx = event.clientX - drag.startX;
     const dy = event.clientY - drag.startY;
-    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) movedRef.current = true;
+    if (!movedRef.current) {
+      if (Math.abs(dx) <= 3 && Math.abs(dy) <= 3) return;
+      movedRef.current = true;
+      setIsPanning(true);
+      setHovered(null);
+      if (!drag.captured) {
+        event.currentTarget.setPointerCapture?.(event.pointerId);
+        drag.captured = true;
+      }
+    }
 
     const [vx, vy, vw, vh] = drag.viewBox;
-    const nextVx = vx - (dx / rect.width) * vw;
-    const nextVy = vy - (dy / rect.height) * vh;
+    const nextVx = clamp(
+      vx - (dx / rect.width) * vw,
+      -vw * 0.25,
+      MAP_W - vw * 0.75,
+    );
+    const nextVy = clamp(
+      vy - (dy / rect.height) * vh,
+      -vh * 0.25,
+      MAP_H - vh * 0.75,
+    );
     const next = [nextVx, nextVy, vw, vh]
       .map((value) => Math.round(value * 10) / 10)
       .join(" ");
@@ -327,8 +447,16 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
     setViewBox(next);
   }, []);
 
-  const endPan = React.useCallback(() => {
-    if (dragRef.current) {
+  const endPan = React.useCallback((event?: PointerEvent<SVGSVGElement>) => {
+    const drag = dragRef.current;
+    if (drag) {
+      if (drag.captured && event) {
+        try {
+          event.currentTarget.releasePointerCapture?.(drag.pointerId);
+        } catch {
+          // Ignore if pointer capture was already released.
+        }
+      }
       dragRef.current = null;
       if (movedRef.current) {
         suppressClickRef.current = true;
@@ -581,7 +709,7 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
               <svg
                 viewBox={viewBox}
                 className={`zen-region-map__svg${
-                  focusedKey ? " cursor-grab touch-none" : ""
+                  focusedKey ? " cursor-grab touch-none select-none" : ""
                 }${isPanning ? " cursor-grabbing" : ""}`}
                 role="img"
                 aria-label={t.lblNodeDistribution}
@@ -589,20 +717,17 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
                 onPointerMove={panMove}
                 onPointerUp={endPan}
                 onPointerCancel={endPan}
-                onPointerLeave={endPan}
+                onClick={
+                  focusedKey
+                    ? () => {
+                        if (!suppressClickRef.current) exitFocus();
+                      }
+                    : undefined
+                }
               >
                 <path
                   d={projectedMap.spherePath}
-                  className={`zen-region-map__ocean${
-                    focusedKey ? " cursor-pointer" : ""
-                  }`}
-                  onClick={
-                    focusedKey
-                      ? () => {
-                          if (!suppressClickRef.current) exitFocus();
-                        }
-                      : undefined
-                  }
+                  className="zen-region-map__ocean"
                 />
                 <g>
                   <path
@@ -640,7 +765,8 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
                             }
                             onClick={
                               region
-                                ? () => {
+                                ? (event) => {
+                                    event.stopPropagation();
                                     if (!suppressClickRef.current) {
                                       selectRegion(region);
                                     }
@@ -677,7 +803,8 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
                             }
                             onPointerMove={updateHoverPosition}
                             onPointerLeave={clearHoveredRegion}
-                            onClick={() => {
+                            onClick={(event) => {
+                              event.stopPropagation();
                               if (!suppressClickRef.current) {
                                 selectRegion(region);
                               }
