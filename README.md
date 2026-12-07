@@ -6,7 +6,7 @@
 
 由DeepSeek 4.1f开发完成，整个项目基本只有这一点README是我自己写的233333
 
-![预览](./preview.png)
+![1c46da7c980401a61ba35d52a5c075e8.png](https://img.ayaka.uk/i/co5iLVLuyIkm.png)
 
 ## 安装
 
