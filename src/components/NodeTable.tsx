@@ -434,24 +434,77 @@ export function NodeTable({
     );
   };
 
-  const renderTrafficValue = (node: VPSNode) => (
-    <span className="inline-flex items-center gap-1.5 min-w-0">
-      <span className="truncate">{formatNodeTraffic(node)}</span>
-      {node.bandwidthTotal <= 0 ? (
-        <span
-          className={`inline-flex shrink-0 px-1 py-px rounded-sm border ${zenType.micro} font-bold tracking-wide leading-none ${unlimitedTrafficBadgeClass}`}
-        >
-          <span className={unlimitedTrafficSymbolClass}>∞</span>
-        </span>
-      ) : (
-        <span
-          className={`inline-flex shrink-0 px-1 py-px rounded-sm border ${zenType.micro} font-bold tracking-wide leading-none ${trafficTypeBadgeClass(node.trafficLimitType)}`}
-        >
-          {getTrafficTypeShortLabel(node.trafficLimitType)}
-        </span>
-      )}
-    </span>
-  );
+  const renderTrafficValue = (node: VPSNode) => {
+    const tagsLower = (node.tags ?? "").toLowerCase();
+    const remarkLower = (node.publicRemark ?? "").toLowerCase();
+    const isPayg = tagsLower.includes("payg") || remarkLower.includes("按量");
+    const isFairUse =
+      !isPayg &&
+      node.bandwidthTotal <= 0 &&
+      (tagsLower.includes("unmetred") ||
+        tagsLower.includes("unmetered") ||
+        tagsLower.includes("fairuse") ||
+        remarkLower.includes("fair use"));
+
+    const cycleTooltip = (() => {
+      const parts: string[] = [];
+      if (node.trafficCycleEnd) {
+        const endDate = new Date(node.trafficCycleEnd);
+        if (!Number.isNaN(endDate.getTime())) {
+          const diffDays = Math.max(
+            0,
+            Math.ceil((endDate.getTime() - Date.now()) / 86400000),
+          );
+          const dateStr = `${endDate.getFullYear()}/${String(endDate.getMonth() + 1).padStart(2, "0")}/${String(endDate.getDate()).padStart(2, "0")}`;
+          parts.push(
+            lang.startsWith("zh")
+              ? `流量重置: ${dateStr} (${diffDays}${t.unitDays})`
+              : `Traffic reset: ${dateStr} (${diffDays}${t.unitDays})`,
+          );
+        }
+      }
+      if (node.trafficCalibrated) {
+        parts.push(lang.startsWith("zh") ? "已人工矫正" : "Calibrated");
+      }
+      return parts.length > 0 ? parts.join(" · ") : undefined;
+    })();
+
+    return (
+      <span
+        className="inline-flex items-center gap-1.5 min-w-0"
+        title={cycleTooltip}
+      >
+        <span className="truncate">{formatNodeTraffic(node)}</span>
+        {node.bandwidthTotal <= 0 ? (
+          isPayg ? (
+            <span
+              className={`inline-flex shrink-0 px-1 py-px rounded-sm border ${zenType.micro} font-bold tracking-wide leading-none border-zen-warning/35 bg-zen-warning/10 text-zen-warning`}
+            >
+              PAYG
+            </span>
+          ) : isFairUse ? (
+            <span
+              className={`inline-flex shrink-0 px-1 py-px rounded-sm border ${zenType.micro} font-bold tracking-wide leading-none border-zen-accent/35 bg-zen-accent/10 text-zen-accent`}
+            >
+              FAIR
+            </span>
+          ) : (
+            <span
+              className={`inline-flex shrink-0 px-1 py-px rounded-sm border ${zenType.micro} font-bold tracking-wide leading-none ${unlimitedTrafficBadgeClass}`}
+            >
+              <span className={unlimitedTrafficSymbolClass}>∞</span>
+            </span>
+          )
+        ) : (
+          <span
+            className={`inline-flex shrink-0 px-1 py-px rounded-sm border ${zenType.micro} font-bold tracking-wide leading-none ${trafficTypeBadgeClass(node.trafficLimitType)}`}
+          >
+            {getTrafficTypeShortLabel(node.trafficLimitType)}
+          </span>
+        )}
+      </span>
+    );
+  };
 
   const nodeGroups = useMemo(() => {
     return collectNodeGroups(nodes);
