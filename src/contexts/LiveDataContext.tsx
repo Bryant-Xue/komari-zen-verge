@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useEffect, useState } from "react";
 import type { LiveDataResponse } from "../types/LiveData";
 import { parseLivePing } from "@/lib/recordTransform";
+import { parseLiveGpu } from "@/lib/liveGpu";
 import { useRPC2Call } from "./RPC2Context";
 
 interface LiveDataContextType {
@@ -68,10 +69,7 @@ export const LiveDataProvider: React.FC<{ children: React.ReactNode }> = ({
               tcp: Number(v.connections ?? 0),
               udp: Number(v.connections_udp ?? 0),
             },
-            gpu:
-              v.gpu !== undefined
-                ? { count: 0, average_usage: Number(v.gpu), detailed_info: [] }
-                : undefined,
+            gpu: parseLiveGpu(v),
             uptime: Number(v.uptime ?? 0),
             process: Number(v.process ?? 0),
             message: "",

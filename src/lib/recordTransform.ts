@@ -196,21 +196,35 @@ export function loadMetricValue(
   metric: MetricKey,
   totals: LoadTotals,
 ): number {
+  const resolveCapacity = (
+    recorded: number | undefined,
+    fallback: number | undefined,
+  ): number => {
+    // Some persisted records carry zero totals; node metadata supplies capacity.
+    // Prefer a valid recorded total so historical resizing remains accurate.
+    if (typeof recorded === "number" && Number.isFinite(recorded) && recorded > 0) {
+      return recorded;
+    }
+    return typeof fallback === "number" && Number.isFinite(fallback) && fallback > 0
+      ? fallback
+      : 0;
+  };
+
   switch (metric) {
     case "cpu":
       return rec.cpu ?? 0;
     case "mem": {
-      const total = rec.ram_total ?? totals.memTotal;
+      const total = resolveCapacity(rec.ram_total, totals.memTotal);
       if (!total) return 0;
       return ((rec.ram ?? 0) / total) * 100;
     }
     case "swap": {
-      const total = rec.swap_total ?? totals.swapTotal;
+      const total = resolveCapacity(rec.swap_total, totals.swapTotal);
       if (!total) return 0;
       return ((rec.swap ?? 0) / total) * 100;
     }
     case "disk": {
-      const total = rec.disk_total ?? totals.diskTotal;
+      const total = resolveCapacity(rec.disk_total, totals.diskTotal);
       if (!total) return 0;
       return ((rec.disk ?? 0) / total) * 100;
     }

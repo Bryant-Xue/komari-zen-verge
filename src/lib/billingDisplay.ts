@@ -35,6 +35,25 @@ export function isExpiryUnset(expiredAt: string | undefined): boolean {
   return expiredAt.startsWith("0001");
 }
 
+/**
+ * Auto/manual tags sit beside the expiry. An unset date renders as "—" and
+ * must not carry either tag. A set date keeps the previous badge, including
+ * when price 0 still prints a dash. Long-term nodes use their own badge.
+ */
+export function shouldShowAutoRenewalBadge(input: {
+  expiredAt: string | undefined;
+  autoRenewal: boolean | undefined;
+  showAutoRenewal: boolean;
+  isLongTerm: boolean;
+}): boolean {
+  return (
+    input.showAutoRenewal &&
+    typeof input.autoRenewal === "boolean" &&
+    !isExpiryUnset(input.expiredAt) &&
+    !input.isLongTerm
+  );
+}
+
 export function resolveExpiryState(expiredAt: string | undefined): ExpiryState {
   if (isExpiryUnset(expiredAt)) {
     return { kind: "none", daysRemaining: -1 };
@@ -152,9 +171,12 @@ export function formatNodeBilling(
 ): NodeBillingDisplay {
   const expiry = resolveExpiryState(node.expiredAt);
 
+  // Price 0 hides the price. That empty line uses the same quiet dash as an
+  // unset date, instead of the "not set" label. A priced node with a real
+  // expiry still uses the active / expired / long-term text below.
   if (node.price === 0) {
     return {
-      text: labels.billingNotSet,
+      text: labels.billingNoInfo,
       isExpired: false,
       isUrgent: false,
       expiryKind: "none",
@@ -173,9 +195,7 @@ export function formatNodeBilling(
   switch (expiry.kind) {
     case "none":
       return {
-        text: pricePart
-          ? `${labels.billingNotSet} ${pricePart}`
-          : labels.billingNotSet,
+        text: pricePart ?? labels.billingNoInfo,
         isExpired: false,
         isUrgent: false,
         expiryKind: "none",
