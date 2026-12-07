@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: MIT
  */
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft, ChevronRight } from "lucide-react";
+import { ArrowLeft, ChevronRight, Search, X } from "lucide-react";
 import { translations, formatMsg } from "@/lib/i18n";
 import type { Lang } from "@/lib/i18n";
 import type { RegionStatusRegion } from "@/lib/regionStatusMap";
@@ -85,11 +85,22 @@ export function RegionServerTable({
     second: t.unitSec,
   };
 
-  const sortedNodes = useMemo(
-    () =>
-      [...region.nodes].sort((a, b) => Number(b.online) - Number(a.online)),
-    [region.nodes],
-  );
+  const [query, setQuery] = useState("");
+
+  const sortedNodes = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const list = q
+      ? region.nodes.filter(
+          (node) =>
+            node.name.toLowerCase().includes(q) ||
+            node.os.toLowerCase().includes(q) ||
+            node.arch.toLowerCase().includes(q),
+        )
+      : region.nodes;
+    return [...list].sort((a, b) => Number(b.online) - Number(a.online));
+  }, [region.nodes, query]);
+
+  const showSearch = region.nodes.length > 6;
 
   const onlineRatio =
     region.total > 0 ? Math.round((region.online / region.total) * 100) : 0;
@@ -171,10 +182,39 @@ export function RegionServerTable({
             style={{ width: `${onlineRatio}%` }}
           />
         </div>
+
+        {showSearch ? (
+          <div className="relative mt-2.5">
+            <Search
+              size={12}
+              strokeWidth={2}
+              aria-hidden
+              className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-zen-fg-faint"
+            />
+            <input
+              type="text"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder={t.search}
+              aria-label={t.search}
+              className={`w-full rounded-sm border border-zen-line bg-zen-bg/70 py-1 pl-7 pr-7 font-mono text-xs ${zenText.primary} placeholder:text-zen-fg-faint focus:border-zen-accent/50 focus:outline-none transition-colors`}
+            />
+            {query ? (
+              <button
+                type="button"
+                onClick={() => setQuery("")}
+                aria-label={t.btnClose}
+                className="absolute right-2 top-1/2 -translate-y-1/2 cursor-pointer text-zen-fg-faint hover:text-zen-fg-strong"
+              >
+                <X size={12} strokeWidth={2.2} aria-hidden />
+              </button>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       {/* Scrollable Node List — Zero Horizontal Scroll */}
-      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden divide-y divide-zen-line/80">
+      <div className="zen-region-table__scroll min-h-0 flex-1 overflow-y-auto overflow-x-hidden divide-y divide-zen-line/80">
         {sortedNodes.length === 0 ? (
           <div
             className={`py-14 text-center ${zenText.subtle} font-sans text-xs uppercase tracking-[0.2em]`}

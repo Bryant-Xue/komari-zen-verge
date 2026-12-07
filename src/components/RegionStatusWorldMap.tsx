@@ -5,6 +5,7 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import type { CSSProperties, PointerEvent } from "react";
+import { Plus, Minus, LocateFixed, X } from "lucide-react";
 import { translations, formatMsg } from "@/lib/i18n";
 import type { Lang, Messages } from "@/lib/i18n";
 import { Flag } from "@/components/Flag";
@@ -314,6 +315,7 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
   const viewBoxFrameRef = useRef<number | null>(null);
   const wheelFrameRef = useRef<number | null>(null);
   const lastFocusedKeyRef = useRef<string | null>(null);
+  const focusedAspectRef = useRef<number>(1.25);
   const dragRef = useRef<{
     pointerId: number;
     startX: number;
@@ -380,9 +382,9 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
     const width = spanX + padX * 2;
     const height = spanY + padY * 2;
 
-    // Match the focused map box aspect ratio on desktop (fixed height, narrower width)
-    // so the zoomed territory fills the full height cleanly without vertical shrinking.
-    const boxAspect = effectiveDesktop ? 1.25 : MAP_W / MAP_H;
+    // Match the focused map box's actual aspect ratio on desktop so the zoomed
+    // territory fills the full height cleanly without vertical shrinking.
+    const boxAspect = effectiveDesktop ? focusedAspectRef.current : MAP_W / MAP_H;
     const rawViewW = Math.max(width, height * boxAspect);
     const minViewW = MAP_W / 260;
     const maxViewW = MAP_W / 2.2;
@@ -638,6 +640,8 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
       const maxViewportH = Math.round(window.innerHeight * (isModal ? 0.68 : 0.76));
       const clampedH = clamp(naturalH, 360, Math.max(420, maxViewportH));
       el.style.setProperty("--zen-map-height", `${clampedH}px`);
+      const focusedMapW = Math.max(240, (width * 1.15) / 2.15 - 8);
+      focusedAspectRef.current = clamp(focusedMapW / clampedH, 0.75, 1.8);
     };
 
     updateHeight();
@@ -781,6 +785,28 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
   };
 
   const exitFocus = () => setFocusedKey(null);
+
+  const zoomByFactor = React.useCallback(
+    (factor: number) => {
+      const [vx, vy, vw, vh] = viewBoxTupleRef.current;
+      const currentScale = MAP_W / vw;
+      const nextScale = clamp(currentScale * factor, 1.2, 300);
+      const nextW = MAP_W / nextScale;
+      const nextH = (vh / vw) * nextW;
+      const cx = vx + vw / 2;
+      const cy = vy + vh / 2;
+      const nextVx = clamp(cx - nextW / 2, -nextW * 0.5, MAP_W - nextW * 0.5);
+      const nextVy = clamp(cy - nextH / 2, -nextH * 0.5, MAP_H - nextH * 0.5);
+      animateViewBox([nextVx, nextVy, nextW, nextH]);
+    },
+    [animateViewBox],
+  );
+
+  const recenterFocus = React.useCallback(() => {
+    if (regionViewBoxRef.current) {
+      animateViewBox(regionViewBoxRef.current);
+    }
+  }, [animateViewBox]);
 
   const countryAriaLabel = (region: RegionStatusRegion | null, fallback: string) =>
     region
@@ -1012,9 +1038,58 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
                 </g>
               </svg>
 
-              <div className="zen-region-map__legend">
-                <div className="zen-region-map__legend-card zen-region-map__legend-card--status">
-                  <div className="zen-region-map__legend-items--stacked flex">
+              {focusedKey ? (
+                <div
+                  className="zen-region-map__hud"
+                  onClick={(event) => event.stopPropagation()}
+                  onPointerDown={(event) => event.stopPropagation()}
+                >
+                  <button
+                    type="button"
+                    className="zen-region-map__hud-btn"
+                    onClick={() => zoomByFactor(1.45)}
+                    aria-label="Zoom in"
+                    title="+"
+                  >
+                    <Plus size={14} strokeWidth={2.2} aria-hidden />
+                  </button>
+                  <button
+                    type="button"
+                    className="zen-region-map__hud-btn"
+                    onClick={() => zoomByFactor(1 / 1.45)}
+                    aria-label="Zoom out"
+                    title="−"
+                  >
+                    <Minus size={14} strokeWidth={2.2} aria-hidden />
+                  </button>
+                  <span className="zen-region-map__hud-sep" aria-hidden />
+                  <button
+                    type="button"
+                    className="zen-region-map__hud-btn"
+                    onClick={recenterFocus}
+                    aria-label="Recenter"
+                    title={focusedRegion?.label}
+                  >
+                    <LocateFixed size={14} strokeWidth={2} aria-hidden />
+                  </button>
+                  <button
+                    type="button"
+                    className="zen-region-map__hud-btn"
+                    onClick={exitFocus}
+                    aria-label={t.mapFocusBack}
+                    title={t.mapFocusBack}
+                  >
+                    <X size={14} strokeWidth={2.2} aria-hidden />
+                  </button>
+                </div>
+              ) : null}
+
+              <div
+                className="zen-region-map__legend"
+                data-compact={focusedKey ? "true" : "false"}
+              >
+                <div className="zen-region-map__legend-card">
+                  <div className="zen-region-map__legend-items">
                     <span className="zen-region-map__legend-item">
                       <span className="zen-region-map__legend-dot status-online" />
                       {t.mapLegendOnline}
@@ -1031,7 +1106,10 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
                 </div>
               </div>
 
-              {effectiveDesktop && hoverRegion && hoverPosition ? (
+              {effectiveDesktop &&
+              hoverRegion &&
+              hoverRegion.key !== focusedKey &&
+              hoverPosition ? (
                 <div
                   ref={hoverCardRef}
                   className="zen-region-map__hover-card"
