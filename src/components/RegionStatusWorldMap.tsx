@@ -725,11 +725,16 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
                     : undefined
                 }
               >
+                <defs>
+                  <clipPath id="zen-region-map-sphere-clip">
+                    <path d={projectedMap.spherePath} />
+                  </clipPath>
+                </defs>
                 <path
                   d={projectedMap.spherePath}
                   className="zen-region-map__ocean"
                 />
-                <g>
+                <g clipPath="url(#zen-region-map-sphere-clip)">
                   <path
                     d={projectedMap.graticulePath}
                     className="zen-region-map__graticule"
@@ -738,9 +743,11 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
                   <g>
                     {projectedMap.countries.map((country) => {
                       const region = country.activeRegion;
-                      const isSelected =
-                        hovered?.regionKey === region?.key ||
-                        focusedKey === region?.key;
+                      const isSelected = Boolean(
+                        region &&
+                          (hovered?.regionKey === region.key ||
+                            focusedKey === region.key),
+                      );
 
                       return (
                         <g key={country.name}>

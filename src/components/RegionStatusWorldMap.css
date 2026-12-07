@@ -34,12 +34,17 @@
 
 .zen-region-map__ocean {
   fill: var(--zen-bg);
+  stroke: var(--zen-line);
+  stroke-width: 0.6;
+  stroke-opacity: 0.55;
+  vector-effect: non-scaling-stroke;
 }
 
 .zen-region-map__graticule {
   fill: none;
   stroke: var(--zen-line);
-  stroke-width: 0.8;
+  stroke-width: 0.55;
+  stroke-opacity: 0.45;
   vector-effect: non-scaling-stroke;
 }
 
@@ -81,9 +86,9 @@
   stroke-opacity: 0.85;
 }
 
-.zen-region-map__country:hover,
+.zen-region-map__country.is-active:hover,
 .zen-region-map__country.is-selected {
-  stroke-width: 1.7;
+  stroke-width: 1.5;
 }
 
 .zen-region-map__marker {
