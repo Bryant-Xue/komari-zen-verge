@@ -17,7 +17,6 @@ import {
 } from "@/lib/regionStatusMap";
 import { zenType } from "@/lib/typography";
 import { zenPopover, zenText } from "@/lib/zenSemantics";
-import { zenMotion } from "@/lib/zenMotion";
 import { RegionServerTable } from "@/components/RegionServerTable";
 import "./RegionStatusWorldMap.css";
 
@@ -286,9 +285,22 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
     summary.regions.find((region) => region.key === hovered?.regionKey) ?? null;
   const focusedRegion =
     summary.regions.find((region) => region.key === focusedKey) ?? null;
+  const [renderedFocusedRegion, setRenderedFocusedRegion] =
+    useState<RegionStatusRegion | null>(focusedRegion);
   const hoverPosition = hovered
     ? pendingHoverPositionRef.current ?? hovered
     : null;
+
+  useEffect(() => {
+    if (focusedRegion) {
+      setRenderedFocusedRegion(focusedRegion);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setRenderedFocusedRegion(null);
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [focusedRegion]);
 
   const viewBoxTupleRef = useRef<[number, number, number, number]>([
     0,
@@ -296,8 +308,10 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
     MAP_W,
     MAP_H,
   ]);
+  const viewBoxTargetRef = useRef<[number, number, number, number] | null>(null);
   const viewBoxStrRef = useRef(`0 0 ${MAP_W} ${MAP_H}`);
   const viewBoxFrameRef = useRef<number | null>(null);
+  const wheelFrameRef = useRef<number | null>(null);
   const lastFocusedKeyRef = useRef<string | null>(null);
   const dragRef = useRef<{
     pointerId: number;
@@ -325,6 +339,11 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
       window.cancelAnimationFrame(viewBoxFrameRef.current);
       viewBoxFrameRef.current = null;
     }
+    if (wheelFrameRef.current !== null) {
+      window.cancelAnimationFrame(wheelFrameRef.current);
+      wheelFrameRef.current = null;
+    }
+    viewBoxTargetRef.current = null;
   }, []);
 
   const regionViewBox = useMemo(() => {
@@ -379,10 +398,10 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
       const [fx, fy, fw, fh] = viewBoxTupleRef.current;
       const from: [number, number, number, number] = [fx, fy, fw, fh];
       const start = performance.now();
-      const duration = 420;
+      const duration = 480;
       const tick = (now: number) => {
         const progress = Math.min(1, (now - start) / duration);
-        const eased = 1 - Math.pow(1 - progress, 3);
+        const eased = 1 - Math.pow(1 - progress, 4);
         const next: [number, number, number, number] = [
           from[0] + (to[0] - from[0]) * eased,
           from[1] + (to[1] - from[1]) * eased,
@@ -504,15 +523,49 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
     const svg = svgRef.current;
     if (!svg || !focusedKey) return;
 
+    const stepWheelAnimation = () => {
+      const target = viewBoxTargetRef.current;
+      if (!target) {
+        wheelFrameRef.current = null;
+        return;
+      }
+      const cur = viewBoxTupleRef.current;
+      const alpha = 0.24;
+      const next: [number, number, number, number] = [
+        cur[0] + (target[0] - cur[0]) * alpha,
+        cur[1] + (target[1] - cur[1]) * alpha,
+        cur[2] + (target[2] - cur[2]) * alpha,
+        cur[3] + (target[3] - cur[3]) * alpha,
+      ];
+      const done =
+        Math.abs(target[0] - next[0]) < 0.05 &&
+        Math.abs(target[1] - next[1]) < 0.05 &&
+        Math.abs(target[2] - next[2]) < 0.05 &&
+        Math.abs(target[3] - next[3]) < 0.05;
+
+      if (done) {
+        applyViewBox(target);
+        viewBoxTargetRef.current = null;
+        wheelFrameRef.current = null;
+      } else {
+        applyViewBox(next);
+        wheelFrameRef.current = window.requestAnimationFrame(stepWheelAnimation);
+      }
+    };
+
     const onWheel = (event: WheelEvent) => {
       event.preventDefault();
-      cancelViewBoxAnimation();
+      if (viewBoxFrameRef.current !== null) {
+        window.cancelAnimationFrame(viewBoxFrameRef.current);
+        viewBoxFrameRef.current = null;
+      }
 
       const rect = svg.getBoundingClientRect();
       if (rect.width <= 0 || rect.height <= 0) return;
 
-      const [vx, vy, vw, vh] = viewBoxTupleRef.current;
-      const factor = event.deltaY > 0 ? 1.15 : 1 / 1.15;
+      const base = viewBoxTargetRef.current ?? viewBoxTupleRef.current;
+      const [vx, vy, vw, vh] = base;
+      const factor = event.deltaY > 0 ? 1.16 : 1 / 1.16;
       const currentScale = MAP_W / vw;
       const nextScale = clamp(currentScale / factor, 1.2, 12);
       const nextW = MAP_W / nextScale;
@@ -531,12 +584,22 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
       const nextVx = clamp(anchorX - relX * nextW, -nextW * 0.5, MAP_W - nextW * 0.5);
       const nextVy = clamp(anchorY - relY * nextH, -nextH * 0.5, MAP_H - nextH * 0.5);
 
-      applyViewBox([nextVx, nextVy, nextW, nextH]);
+      viewBoxTargetRef.current = [nextVx, nextVy, nextW, nextH];
+      if (wheelFrameRef.current === null) {
+        wheelFrameRef.current = window.requestAnimationFrame(stepWheelAnimation);
+      }
     };
 
     svg.addEventListener("wheel", onWheel, { passive: false });
-    return () => svg.removeEventListener("wheel", onWheel);
-  }, [focusedKey, applyViewBox, cancelViewBoxAnimation]);
+    return () => {
+      svg.removeEventListener("wheel", onWheel);
+      if (wheelFrameRef.current !== null) {
+        window.cancelAnimationFrame(wheelFrameRef.current);
+        wheelFrameRef.current = null;
+      }
+      viewBoxTargetRef.current = null;
+    };
+  }, [focusedKey, applyViewBox]);
 
   useEffect(() => {
     const mq = window.matchMedia(DESKTOP_MQ);
@@ -979,19 +1042,25 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
           </div>
         </div>
 
-        {focusedRegion ? (
-          <div
-            key={focusedRegion.key}
-            className={`mt-3 min-w-0 md:mt-0 ${zenMotion.fadeInUp}`}
-          >
-            <RegionServerTable
-              region={focusedRegion}
-              lang={lang}
-              theme={theme}
-              onBack={exitFocus}
-            />
-          </div>
-        ) : null}
+        <div
+          className="zen-region-map__panel-slot"
+          data-open={focusedRegion ? "true" : "false"}
+          aria-hidden={!focusedRegion}
+        >
+          {renderedFocusedRegion ? (
+            <div
+              key={renderedFocusedRegion.key}
+              className="zen-region-map__panel-inner"
+            >
+              <RegionServerTable
+                region={renderedFocusedRegion}
+                lang={lang}
+                theme={theme}
+                onBack={exitFocus}
+              />
+            </div>
+          ) : null}
+        </div>
       </div>
     </section>
   );

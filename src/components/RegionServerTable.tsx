@@ -109,12 +109,14 @@ export function RegionServerTable({
                 </td>
               </tr>
             ) : (
-              region.nodes.map((node) => {
+              region.nodes.map((node, index) => {
+                const rowDelay = `${Math.min(index, 10) * 24}ms`;
                 return (
                   <tr
                     key={node.id}
                     onClick={() => navigate(`/instance/${node.id}`)}
-                    className={`cursor-pointer border-b border-zen-line transition-[background-color,color] duration-300 hover:bg-zen-elevate ${
+                    style={{ "--zen-row-delay": rowDelay } as React.CSSProperties}
+                    className={`zen-region-table__row cursor-pointer border-b border-zen-line transition-[background-color,color] duration-300 hover:bg-zen-elevate ${
                       node.online ? "" : "opacity-40 grayscale contrast-75 select-none"
                     }`}
                   >
