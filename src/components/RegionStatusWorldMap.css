@@ -95,7 +95,7 @@
 @media (min-width: 768px) {
   .zen-region-map__stage {
     aspect-ratio: auto;
-    height: 440px;
+    height: var(--zen-map-height, 560px);
   }
 
   .zen-region-map__focus-layout {
@@ -117,19 +117,12 @@
   }
 
   .zen-region-map__panel-slot {
-    height: 440px;
+    height: var(--zen-map-height, 560px);
     transform: translate3d(18px, 0, 0);
   }
 
   .zen-region-map__panel-slot[data-open="true"] {
     transform: translate3d(0, 0, 0);
-  }
-}
-
-@media (min-width: 1024px) {
-  .zen-region-map__stage,
-  .zen-region-map__panel-slot {
-    height: 500px;
   }
 }
 

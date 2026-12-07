@@ -240,6 +240,7 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
   embedded = false,
 }: RegionStatusWorldMapProps) {
   const isModal = presentation === "modal";
+  const layoutRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const svgRef = useRef<SVGSVGElement>(null);
@@ -623,6 +624,37 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
     return () => mq.removeEventListener("change", onChange);
   }, []);
 
+  // Keep desktop map + side panel height locked to the full layout's natural
+  // 25:14 world-map height so opening the side panel never shrinks vertical
+  // height while still filling large screens without awkward empty margins.
+  useEffect(() => {
+    const el = layoutRef.current;
+    if (!el || !effectiveDesktop) return;
+
+    const updateHeight = () => {
+      const width = el.clientWidth;
+      if (width <= 0) return;
+      const naturalH = Math.round((width * MAP_H) / MAP_W);
+      const maxViewportH = Math.round(window.innerHeight * (isModal ? 0.68 : 0.76));
+      const clampedH = clamp(naturalH, 360, Math.max(420, maxViewportH));
+      el.style.setProperty("--zen-map-height", `${clampedH}px`);
+    };
+
+    updateHeight();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", updateHeight);
+      return () => window.removeEventListener("resize", updateHeight);
+    }
+
+    const observer = new ResizeObserver(updateHeight);
+    observer.observe(el);
+    window.addEventListener("resize", updateHeight);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("resize", updateHeight);
+    };
+  }, [effectiveDesktop, isModal]);
+
   useEffect(() => {
     if (isDesktop) return;
     const scroller = scrollRef.current;
@@ -803,6 +835,7 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
       ) : null}
 
       <div
+        ref={layoutRef}
         className="zen-region-map__focus-layout"
         data-focused={focusedRegion ? "true" : "false"}
       >
