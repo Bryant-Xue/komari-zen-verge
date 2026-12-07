@@ -3,9 +3,9 @@
  * SPDX-License-Identifier: MIT
  */
 
-import React from "react";
+import React, { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ChevronRight } from "lucide-react";
 import { translations, formatMsg } from "@/lib/i18n";
 import type { Lang } from "@/lib/i18n";
 import type { RegionStatusRegion } from "@/lib/regionStatusMap";
@@ -23,17 +23,57 @@ interface RegionServerTableProps {
 }
 
 function osShortText(os: string, arch: string): string {
-  const osKey = os.split(/[\s,._-]+/)[0].toUpperCase() || "OS";
+  const osKey = os.split(/[\s,._-]+/)[0]?.toUpperCase() || "OS";
   let archKey = arch.toUpperCase();
   if (archKey === "AARCH64") archKey = "ARM64";
   if (archKey === "X86_64") archKey = "AMD64";
-  return `${osKey} ${archKey}`.trim();
+  return archKey ? `${osKey} · ${archKey}` : osKey;
+}
+
+function clampPct(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(100, Math.round(value)));
+}
+
+function metricToneClass(pct: number): string {
+  if (pct >= 85) return "bg-zen-danger";
+  if (pct >= 70) return "bg-zen-warning";
+  return "bg-zen-success";
+}
+
+function MiniMetric({
+  label,
+  pct,
+  online,
+}: {
+  label: string;
+  pct: number;
+  online: boolean;
+}) {
+  const safePct = online ? clampPct(pct) : 0;
+  return (
+    <span className="inline-flex items-center gap-1.5 font-mono text-[0.6875rem] tabular-nums">
+      <span className="text-[0.625rem] uppercase tracking-wider text-zen-fg-faint">
+        {label}
+      </span>
+      <span className="h-[3px] w-7 overflow-hidden rounded-full bg-zen-line">
+        <span
+          className={`block h-full rounded-full transition-[width] duration-300 ${
+            online ? metricToneClass(safePct) : "bg-zen-fg-faint/40"
+          }`}
+          style={{ width: `${safePct}%` }}
+        />
+      </span>
+      <span className="w-[26px] text-right font-semibold text-zen-fg-muted">
+        {online ? `${safePct}%` : "—"}
+      </span>
+    </span>
+  );
 }
 
 export function RegionServerTable({
   region,
   lang,
-  theme,
   onBack,
 }: RegionServerTableProps) {
   const t = translations[lang];
@@ -45,124 +85,180 @@ export function RegionServerTable({
     second: t.unitSec,
   };
 
+  const sortedNodes = useMemo(
+    () =>
+      [...region.nodes].sort((a, b) => Number(b.online) - Number(a.online)),
+    [region.nodes],
+  );
+
+  const onlineRatio =
+    region.total > 0 ? Math.round((region.online / region.total) * 100) : 0;
+
+  const statusBarClass =
+    region.status === "online"
+      ? "bg-zen-success"
+      : region.status === "partial"
+        ? "bg-zen-warning"
+        : "bg-zen-danger";
+
+  const statusPillClass =
+    region.status === "online"
+      ? "border-zen-success/35 bg-zen-success/10 text-zen-success"
+      : region.status === "partial"
+        ? "border-zen-warning/35 bg-zen-warning/10 text-zen-warning"
+        : "border-zen-danger/35 bg-zen-danger/10 text-zen-danger";
+
   return (
     <div
-      className={`flex h-full max-md:max-h-[360px] min-h-0 flex-col overflow-hidden rounded-sm border ${zenBorder.default} bg-zen-surface/60`}
+      className={`flex h-full max-md:max-h-[400px] min-h-0 flex-col overflow-hidden rounded-sm border ${zenBorder.default} bg-zen-surface/75`}
     >
-      <div
-        className={`flex shrink-0 flex-wrap items-center gap-2 border-b border-zen-line px-2.5 py-2 font-mono`}
-      >
-        <button
-          type="button"
-          onClick={onBack}
-          aria-label={t.mapFocusBack}
-          title={t.mapFocusBack}
-          className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-sm border border-zen-border-muted bg-zen-elevate/40 px-1.5 py-1 ${zenType.caption} font-bold normal-case tracking-normal ${zenText.muted} hover:border-zen-accent/40 hover:text-zen-accent transition-colors`}
-        >
-          <ArrowLeft size={14} strokeWidth={2.25} aria-hidden />
-          <span className="hidden sm:inline">{t.mapFocusBack}</span>
-        </button>
+      {/* Editorial Region Header */}
+      <div className="shrink-0 border-b border-zen-line bg-zen-elevate/35 px-3.5 py-3">
+        <div className="flex items-center justify-between gap-2.5">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Flag flag={region.emoji} className="h-5 w-5 shrink-0" />
+            <div className="flex min-w-0 items-baseline gap-2">
+              <h3 className={`truncate text-sm font-bold tracking-tight ${zenText.primary}`}>
+                {region.label}
+              </h3>
+              <span className="shrink-0 rounded-sm border border-zen-line bg-zen-bg/60 px-1.5 py-px font-mono text-[0.625rem] font-bold uppercase tracking-wider text-zen-fg-faint">
+                {region.flagCode}
+              </span>
+            </div>
+          </div>
 
-        <div className="flex min-w-0 items-center gap-2">
-          <Flag flag={region.emoji} className="h-4 w-4" />
-          <span className={`truncate font-bold ${zenText.primary}`}>
-            {region.label}
-          </span>
-          <span className={`${zenType.micro} uppercase tracking-wider ${zenText.faint}`}>
-            {region.flagCode}
+          <button
+            type="button"
+            onClick={onBack}
+            aria-label={t.mapFocusBack}
+            title={t.mapFocusBack}
+            className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-sm border border-zen-line-strong bg-zen-bg/80 px-2 py-1 font-mono ${zenType.caption} font-semibold ${zenText.muted} transition-colors hover:border-zen-accent/50 hover:text-zen-accent`}
+          >
+            <ArrowLeft size={13} strokeWidth={2.25} aria-hidden />
+            <span>{t.mapFocusBack}</span>
+          </button>
+        </div>
+
+        {/* Summary Strip & Health Bar */}
+        <div className="mt-2.5 flex items-center justify-between gap-3 font-mono text-[0.6875rem]">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span
+              className={`inline-flex items-center rounded-sm border px-1.5 py-0.5 font-bold leading-none ${statusPillClass}`}
+            >
+              {region.total} {t.mapNodes}
+            </span>
+            <span className="inline-flex items-center gap-1 text-zen-fg-muted">
+              <span className="h-1.5 w-1.5 rounded-full bg-zen-success" aria-hidden />
+              <span className="tabular-nums">{region.online}</span>
+              <span className="text-zen-fg-faint">{t.mapStatusOnline}</span>
+            </span>
+            {region.offline > 0 ? (
+              <span className="inline-flex items-center gap-1 text-zen-danger">
+                <span className="h-1.5 w-1.5 rounded-full bg-zen-danger" aria-hidden />
+                <span className="tabular-nums">{region.offline}</span>
+                <span>{t.mapStatusOffline}</span>
+              </span>
+            ) : null}
+          </div>
+          <span className="shrink-0 tabular-nums text-zen-fg-faint">
+            {onlineRatio}%
           </span>
         </div>
 
-        <span
-          className={`ml-auto shrink-0 rounded-sm border px-1.5 py-0.5 text-[0.6875rem] font-bold ${
-            region.status === "online"
-              ? "border-zen-success/40 bg-zen-success/10 text-zen-success"
-              : region.status === "partial"
-                ? "border-zen-warning/40 bg-zen-warning/10 text-zen-warning"
-                : "border-zen-danger/40 bg-zen-danger/10 text-zen-danger"
-          }`}
-        >
-          {region.total} {t.mapNodes}
-        </span>
+        <div className="mt-2 h-[2px] w-full overflow-hidden rounded-full bg-zen-line">
+          <div
+            className={`h-full rounded-full transition-[width] duration-500 ${statusBarClass}`}
+            style={{ width: `${onlineRatio}%` }}
+          />
+        </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
-        <table className="w-full table-fixed select-none border-collapse text-left">
-          <thead>
-            <tr
-              className={`${zenText.muted} ${zenType.caption} zen-track-tight border-b border-zen-line-strong whitespace-nowrap uppercase`}
-            >
-              <th className="w-7 px-2 py-2" aria-label={t.status} />
-              <th className="px-2 py-2">{t.name}</th>
-              <th className="w-[96px] px-2 py-2">{t.os}</th>
-              <th className="w-[82px] px-2 py-2 text-right">{t.mapUptime}</th>
-            </tr>
-          </thead>
-          <tbody className={`${zenType.data} whitespace-nowrap font-mono`}>
-            {region.nodes.length === 0 ? (
-              <tr>
-                <td
-                  colSpan={4}
-                  className={`py-12 text-center ${zenText.subtle} font-sans uppercase tracking-[0.2em]`}
-                >
-                  {formatMsg(t.mapRegionNodes, { count: 0 })}
-                </td>
-              </tr>
-            ) : (
-              region.nodes.map((node, index) => {
-                const rowDelay = `${Math.min(index, 10) * 24}ms`;
-                return (
-                  <tr
-                    key={node.id}
-                    onClick={() => navigate(`/instance/${node.id}`)}
-                    style={{ "--zen-row-delay": rowDelay } as React.CSSProperties}
-                    className={`zen-region-table__row cursor-pointer border-b border-zen-line transition-[background-color,color] duration-300 hover:bg-zen-elevate ${
-                      node.online ? "" : "opacity-40 grayscale contrast-75 select-none"
-                    }`}
-                  >
-                    <td className="px-2 py-2.5 text-center">
-                      <span
-                        className={
-                          node.online ? "text-zen-success" : "text-zen-danger"
-                        }
-                        aria-hidden
-                      >
-                        {node.online ? "●" : "○"}
-                      </span>
-                    </td>
-                    <td className={`px-2 py-2.5 ${zenText.primary}`}>
-                      <span className="flex min-w-0 items-center gap-1.5">
-                        <Flag flag={node.flag} className="h-4 w-4 shrink-0" />
-                        <span
-                          className="min-w-0 flex-1 truncate font-sans font-bold"
-                          title={node.name}
-                        >
-                          {node.name}
-                        </span>
-                      </span>
-                    </td>
-                    <td className={`px-2 py-2.5 ${zenText.muted}`}>
-                      <span
-                        className="flex min-w-0 items-center gap-1"
-                        title={osShortText(node.os, node.arch)}
-                      >
-                        <OsIcon os={node.os} />
-                        <span className="min-w-0 truncate">
-                          {osShortText(node.os, node.arch)}
-                        </span>
-                      </span>
-                    </td>
-                    <td className={`px-2 py-2.5 text-right ${zenText.muted}`}>
-                      <span className="block truncate">
-                        {formatUptime(node.uptimeSec, uptimeLabels)}
-                      </span>
-                    </td>
-                  </tr>
-                );
-              })
-            )}
-          </tbody>
-        </table>
+      {/* Scrollable Node List — Zero Horizontal Scroll */}
+      <div className="min-h-0 flex-1 overflow-y-auto overflow-x-hidden divide-y divide-zen-line/80">
+        {sortedNodes.length === 0 ? (
+          <div
+            className={`py-14 text-center ${zenText.subtle} font-sans text-xs uppercase tracking-[0.2em]`}
+          >
+            {formatMsg(t.mapRegionNodes, { count: 0 })}
+          </div>
+        ) : (
+          sortedNodes.map((node, index) => {
+            const rowDelay = `${Math.min(index, 12) * 20}ms`;
+            const memPct =
+              node.memoryTotal > 0
+                ? (node.memoryUsed / node.memoryTotal) * 100
+                : 0;
+            const diskPct =
+              node.diskTotal > 0 ? (node.diskUsed / node.diskTotal) * 100 : 0;
+
+            return (
+              <button
+                key={node.id}
+                type="button"
+                onClick={() => navigate(`/instance/${node.id}`)}
+                style={{ "--zen-row-delay": rowDelay } as React.CSSProperties}
+                className={`zen-region-table__row group relative flex w-full cursor-pointer flex-col gap-1.5 px-3.5 py-2.5 text-left transition-colors duration-200 hover:bg-zen-elevate/70 focus-visible:bg-zen-elevate/70 focus-visible:outline-none ${
+                  node.online ? "" : "opacity-50 grayscale-[40%]"
+                }`}
+              >
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute inset-y-1.5 left-0 w-[2px] rounded-r bg-zen-accent opacity-0 transition-opacity duration-200 group-hover:opacity-100"
+                />
+
+                {/* Top row: Status + Name + Full Uptime + Chevron */}
+                <div className="flex w-full min-w-0 items-center justify-between gap-2">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      className={`h-2 w-2 shrink-0 rounded-full ${
+                        node.online
+                          ? "bg-zen-success shadow-[0_0_6px_rgba(16,185,129,0.45)]"
+                          : "bg-zen-danger/80"
+                      }`}
+                      aria-hidden
+                    />
+                    <span
+                      className={`truncate font-sans text-[0.8125rem] font-bold leading-snug ${zenText.primary} group-hover:text-zen-accent transition-colors`}
+                      title={node.name}
+                    >
+                      {node.name}
+                    </span>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-1 font-mono text-[0.6875rem] tabular-nums text-zen-fg-muted">
+                    <span>
+                      {node.online
+                        ? formatUptime(node.uptimeSec, uptimeLabels)
+                        : t.mapStatusOffline}
+                    </span>
+                    <ChevronRight
+                      size={13}
+                      strokeWidth={2}
+                      aria-hidden
+                      className="text-zen-fg-faint transition-transform duration-200 group-hover:translate-x-0.5 group-hover:text-zen-accent"
+                    />
+                  </div>
+                </div>
+
+                {/* Bottom row: Full OS/Arch + Live CPU / MEM / DISK */}
+                <div className="flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 pl-4">
+                  <span className="inline-flex min-w-0 items-center gap-1.5 font-mono text-[0.6875rem] text-zen-fg-subtle">
+                    <OsIcon os={node.os} />
+                    <span className="truncate">{osShortText(node.os, node.arch)}</span>
+                  </span>
+
+                  <div className="flex shrink-0 items-center gap-2.5">
+                    <MiniMetric label="CPU" pct={node.cpuUsage} online={node.online} />
+                    <MiniMetric label="MEM" pct={memPct} online={node.online} />
+                    <span className="hidden sm:inline-flex">
+                      <MiniMetric label="DSK" pct={diskPct} online={node.online} />
+                    </span>
+                  </div>
+                </div>
+              </button>
+            );
+          })
+        )}
       </div>
     </div>
   );
