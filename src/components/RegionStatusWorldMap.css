@@ -1,8 +1,18 @@
 /* Zen-styled region status map. Colors derive from semantic tokens so the
    light/dark theme and color presets apply automatically. */
 
-.zen-region-map__surface {
+.zen-region-map__stage {
   position: relative;
+  width: 100%;
+  aspect-ratio: 25 / 14;
+  overflow: hidden;
+}
+
+.zen-region-map__surface {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
   overflow: hidden;
   border: 1px solid var(--zen-line-strong);
   border-radius: 0.125rem;
@@ -83,6 +93,11 @@
 }
 
 @media (min-width: 768px) {
+  .zen-region-map__stage {
+    aspect-ratio: auto;
+    height: 440px;
+  }
+
   .zen-region-map__focus-layout {
     grid-template-columns: minmax(0, 1fr) minmax(0, 0fr);
     grid-template-rows: auto;
@@ -102,7 +117,7 @@
   }
 
   .zen-region-map__panel-slot {
-    height: 420px;
+    height: 440px;
     transform: translate3d(18px, 0, 0);
   }
 
@@ -112,8 +127,9 @@
 }
 
 @media (min-width: 1024px) {
+  .zen-region-map__stage,
   .zen-region-map__panel-slot {
-    height: 480px;
+    height: 500px;
   }
 }
 

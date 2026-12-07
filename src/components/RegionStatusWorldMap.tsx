@@ -368,12 +368,14 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
       y1 = Math.max(y1, maxY);
     }
 
-    const spanX = Math.max(0.5, x1 - x0);
-    const spanY = Math.max(0.5, y1 - y0);
-    // Keep tight proportional padding so tiny regions (e.g. Hong Kong, Singapore)
-    // zoom in enough to reveal their actual coastlines instead of a dot.
-    const padX = Math.max(2.2, spanX * 0.22);
-    const padY = Math.max(2.2, spanY * 0.22);
+    const spanX = Math.max(0.2, x1 - x0);
+    const spanY = Math.max(0.2, y1 - y0);
+    // Use proportional padding with a high zoom ceiling so tiny regions
+    // (e.g. Hong Kong, Singapore, Macao) fill a similar visual share as major countries.
+    const isTiny = Math.max(spanX, spanY) < 6;
+    const padRatio = isTiny ? 0.65 : 0.22;
+    const padX = spanX * padRatio;
+    const padY = spanY * padRatio;
     const width = spanX + padX * 2;
     const height = spanY + padY * 2;
 
@@ -381,7 +383,7 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
     // so the zoomed territory fills the full height cleanly without vertical shrinking.
     const boxAspect = effectiveDesktop ? 1.25 : MAP_W / MAP_H;
     const rawViewW = Math.max(width, height * boxAspect);
-    const minViewW = MAP_W / 36;
+    const minViewW = MAP_W / 260;
     const maxViewW = MAP_W / 2.2;
     const viewW = clamp(rawViewW, minViewW, maxViewW);
     const viewH = viewW / boxAspect;
@@ -576,7 +578,7 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
       const [vx, vy, vw, vh] = base;
       const factor = event.deltaY > 0 ? 1.16 : 1 / 1.16;
       const currentScale = MAP_W / vw;
-      const nextScale = clamp(currentScale / factor, 1.2, 40);
+      const nextScale = clamp(currentScale / factor, 1.2, 300);
       const nextW = MAP_W / nextScale;
       const nextH = (vh / vw) * nextW;
 
@@ -833,8 +835,8 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
           <div
             className={
               isModal
-                ? "relative mx-auto h-[420px] lg:h-[480px] w-full touch-manipulation"
-                : "relative mx-auto touch-manipulation max-md:aspect-[25/14] max-md:min-w-[720px] max-md:w-[720px] max-md:shrink-0 max-md:snap-center md:w-full md:h-[420px] lg:h-[480px]"
+                ? "zen-region-map__stage mx-auto touch-manipulation"
+                : "zen-region-map__stage mx-auto touch-manipulation max-md:min-w-[720px] max-md:w-[720px] max-md:shrink-0 max-md:snap-center"
             }
             style={
               !effectiveDesktop
@@ -844,7 +846,7 @@ export const RegionStatusWorldMap = React.memo(function RegionStatusWorldMap({
           >
             <div
               ref={surfaceRef}
-              className="zen-region-map__surface absolute inset-0"
+              className="zen-region-map__surface"
             >
               <svg
                 ref={svgRef}
